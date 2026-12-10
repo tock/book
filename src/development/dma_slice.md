@@ -92,10 +92,57 @@ Check your chip's reference manual and write down why the fence fits in the
 Fences are zero-sized and `Copy`. You can create one each time you need it (as
 `chips/nrf52/src/uarte.rs` does), or create one in your driver's constructor and
 store it in the struct, so that the `unsafe` block and its justification exist
-only once (as `chips/lpc55s6x/src/dma.rs` does):
+only once (as `chips/lpc55s6x/src/dma.rs` does).
+
+```rust
+// SAFETY: This chip has a Cortex-M4 core and no data cache, so
+// `CortexMDmaFence` is a correct `DmaFence` for it.
+let fence = unsafe { CortexMDmaFence::new() };
+```
+
+## Creating the register map
+
+Only the code specifically tasked with making the DMA uses sound and correct may
+use the DMA registers for the peripheral. The DMA registers must not be marked
+`pub`, limiting their scope. The other registers should be `pub`. For example:
+
+```rust
+register_structs! {
+    pub DmaPeripheralRegisters {
+        /// Start DMA operation
+        (0x00 => task_start: WriteOnly<u32>),
+        /// Disable the peripheral, including DMA.
+        (0x04 => pub enableclr: WriteOnly<u32>),
+        /// Check if the peripheral is active.
+        (0x08 => pub busy: ReadOnly<u32>),
+        /// Configure interrupts.
+        (0x0C => pub interrupt: ReadWrite<u32>),
+        /// Address of DMA buffer.
+        (0x10 => ptr: ReadWrite<u32>),
+        /// Length of DMA buffer.
+        (0x14 => len: ReadWrite<u32>),
+        (0x18 => @END),
+    }
+}
+```
+
+Notice that the registers the configure DMA and start DMA are not `pub`. The
+others are, and can be accessed outside of the module.
+
+## Encapsulating the DMA usage
+
+Sound DMA requires a uniqueness guarantee as there must only be one module in
+the system that can access the DMA registers for specific DMA hardware. Without
+this guarantee, valid, safe interfaces exposed by the multiple modules accessing
+the DMA hardware could result in an incorrect length being used with a buffer
+passed to DMA, incorrectly overwriting memory.
+
+To help ensure there is a single owner of the DMA hardware, the DMA operations
+should be encapsulated in their own struct.
 
 ```rust
 pub struct MyDma<'a> {
+    registers: StaticRef<DmaPeripheralRegisters>,
     fence: CortexMDmaFence,
     buffer: MapCell<DmaSubSliceMut<'static, u8>>,
     // ...
@@ -106,11 +153,12 @@ impl<'a> MyDma<'a> {
     ///
     /// This constructor must be called at most once, and no other code may
     /// access the DMA registers of this peripheral. See "Uniqueness" below.
-    pub unsafe fn new() -> Self {
+    pub unsafe fn new(registers: StaticRef<DmaPeripheralRegisters>) -> Self {
         // SAFETY: This chip has a Cortex-M4 core and no data cache, so
         // `CortexMDmaFence` is a correct `DmaFence` for it.
         let fence = unsafe { CortexMDmaFence::new() };
         Self {
+            registers,
             fence,
             buffer: MapCell::empty(),
             // ...
@@ -118,6 +166,11 @@ impl<'a> MyDma<'a> {
     }
 }
 ```
+
+This has an additional benefit: for many peripherals, only the DMA code needs to
+be unsafe. The DMA manager struct can be in a "unsafe crate" (i.e., a crate that
+does not forbid `unsafe`), and the remainder of the peripheral implementation
+can be in a safe crate.
 
 ## The lifecycle of a transfer
 
@@ -224,7 +277,7 @@ fence, so the hardware's writes are now visible to Rust. Then hand the buffer to
 the client:
 
 ```rust
-fn handle_interrupt(&self) {
+fn stop(&self) {
     self.disable();
     if let Some(dma_buf) = self.buffer.take() {
         // SAFETY: `disable` waited until the busy flag cleared, so the
@@ -238,6 +291,75 @@ fn handle_interrupt(&self) {
 `take` restores the `SubSliceMut` with the same active range it had when it was
 wrapped. If the hardware reports how many bytes it actually moved, report that
 as a separate value, or shrink the active range before passing the buffer on.
+
+### Summary
+
+```rust
+pub struct MyDma<'a> {
+    registers: StaticRef<DmaPeripheralRegisters>,
+    fence: CortexMDmaFence,
+    buffer: MapCell<DmaSubSliceMut<'static, u8>>,
+    // ...
+}
+
+impl<'a> MyDma<'a> {
+    /// # Safety
+    ///
+    /// This constructor must be called at most once, and no other code may
+    /// access the DMA registers of this peripheral. See "Uniqueness" below.
+    pub unsafe fn new(registers: StaticRef<DmaPeripheralRegisters>) -> Self {
+        // SAFETY: This chip has a Cortex-M4 core and no data cache, so
+        // `CortexMDmaFence` is a correct `DmaFence` for it.
+        let fence = unsafe { CortexMDmaFence::new() };
+        Self {
+            registers,
+            fence,
+            buffer: MapCell::empty(),
+            // ...
+        }
+    }
+
+    fn disable(&self) {
+        self.registers.enableclr.set(self.mask());
+        while self.registers.busy.get() & self.mask() != 0 {
+            core::hint::spin_loop();
+        }
+    }
+
+    pub fn start(
+        &self,
+        buffer: SubSliceMut<'static, u8>,
+    ) -> Result<(), (ErrorCode, SubSliceMut<'static, u8>)> {
+        if self.buffer.is_some() {
+            return Err((ErrorCode::BUSY, buffer));
+        }
+        if buffer.len() == 0 || buffer.len() > MAX_LEN {
+            return Err((ErrorCode::SIZE, buffer));
+        }
+
+        let dma_buf = DmaSubSliceMut::new_static(buffer, self.fence);
+
+        self.registers.ptr.set(dma_buf.ptr_addr() as u32);
+        self.registers.len.set(dma_buf.len() as u32);
+
+        self.buffer.replace(dma_buf);
+        self.registers.task_start.write(Task::ENABLE::SET);
+        Ok(())
+    }
+
+    fn stop(&self) -> Result<SubSliceMut<'static, u8>, ()> {
+        self.disable();
+        if let Some(dma_buf) = self.buffer.take() {
+            // SAFETY: `disable` waited until the busy flag cleared, so the
+            // hardware no longer accesses the buffer.
+            let buffer = unsafe { dma_buf.take(self.fence) };
+            Ok(buffer)
+        } else {
+            Err(())
+        }
+    }
+}
+```
 
 ## Pitfalls
 
