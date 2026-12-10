@@ -42,6 +42,11 @@ The `DmaSlice` types solve it by:
 
 ## Choosing a type
 
+When implementing a peripheral that uses DMA, you must choose a type from the
+`DmaSlice` family to use when storing the buffer while DMA hardware has access.
+Different use cases will use different `DmaSlice` types. This section helps you
+determine which you should you use.
+
 | Type                  | Wraps                 | Hardware may write? | Unwrapping is         |
 | --------------------- | --------------------- | ------------------- | --------------------- |
 | `DmaSlice`            | `&[T]`                | No                  | safe (`get`)          |
