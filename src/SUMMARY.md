@@ -70,6 +70,7 @@
 - [Kernel Development Guides](./development/guides.md)
 
   - [Chip Peripheral Driver](./development/peripheral.md)
+  - [DMA Hardware](./development/dma_slice.md)
   - [Sensor Driver](./development/sensor.md)
   - [System Call Interface](./development/syscall.md)
   - [HIL](./development/hil.md)
