@@ -100,6 +100,7 @@
     - [Use Case: App Offload](./doc/threat_model/secure_app_offload.md)
   - [Implementation](./doc/implementation.md)
     - [Compilation](./doc/compilation.md)
+    - [Global State](./doc/globals.md)
     - [Kernel Configuration](./doc/configuration.md)
     - [Kernel Attributes](./doc/kernel_attributes.md)
     - [Memory Layout](./doc/memory_layout.md)
