@@ -10,6 +10,12 @@ repositories to illustrate the concepts.
 - [Part 3: Demo for Tock Overview, Setup Tock Tooling, and First Boot on QEMU (Blink)](https://www.youtube.com/watch?v=IEgUObXtJko)
 - [Part 4: Tock Processes](https://www.youtube.com/watch?v=e75_QZMRQBA)
 - [Part 5: Tock's Syscall Boundary](https://www.youtube.com/watch?v=ygcLlOORzzg)
+- [Part 6-1: Interior Mutability in Tock OS - Modifying Shared Data Introduction](https://www.youtube.com/watch?v=c9jAP48_p4I)
+- [Part 6-2: Interior Mutability in Tock OS - Aliasing XOR Mutability rule](https://www.youtube.com/watch?v=CPIravBMVJw)
+- [Part 6-3: Interior Mutability in Tock OS - Rust Cells](https://www.youtube.com/watch?v=4s4SyOoxcXk)
+- [Part 6-4: Interior Mutability in Tock OS - Tock Cells](https://www.youtube.com/watch?v=bs9PGnHgnsE)
+
+The [full playlist](https://www.youtube.com/watch?v=cd10qCP-ciU&list=PLOsuNMzzhUHVTdS0XZYlaN6btnM6CMyuh&index=1)
 
 # Audience
 
